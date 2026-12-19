@@ -83,7 +83,7 @@ for group, method in (("Run", "Agent.run"), ("Turn", "Thread.run")):
         raise ValueError(f"Expected {method} to take a question and return Result")
     fields(group, options | public)
 decision = parameters("Thread.resume")
-del decision["context"], decision["limit_tokens"]
+del decision["context"]
 fields("Decision", decision)
 fields("Limits", dict.fromkeys(literal_eval(str(package["_LIMITS"].value)), "?"))
 

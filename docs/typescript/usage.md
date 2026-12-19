@@ -7,8 +7,8 @@ review as well as generation. To measure the overhead for the same task,
 
 ## Per-user allowances
 
-Compute the remaining tokens in your application for each run. Use a trusted
-account balance and include concurrent requests in that calculation.
+For a single request with no concurrent work, compute the remaining tokens
+from the authenticated user's balance.
 
 ```ts
 const limitTokens = Math.max(0, user.tokenLimit - user.usedTokens);
@@ -23,11 +23,13 @@ A response can cross the threshold. Record its full usage, even on a
 `budget_exceeded` stop. A `null` total means the count is unknown.
 Reconcile it with the provider before reusing capacity.
 
-For concurrent requests, reserve capacity atomically in your application
-before starting each run. Record usage on failure and cancellation as well.
-Keep billing periods and balances separate from conversation state.
-Use provider quotas for hard spending limits. Set `limits.maxOutputTokens`
-to cap the output of each generation.
+For concurrent requests, [reserve tokens atomically in your application](../architecture.md#account-for-usage-across-requests).
+Pass a fresh allowance when a recovery can call the model again.
+Set `limits.maxOutputTokens` to cap the output of each generation.
+
+When streaming, await `stream.result` even if the client disconnects.
+The `onEvent` observer receives `totalTokens` with `run.completed`.
+Count each attempt once, even if both sources report the same work.
 
 ### Read the provenance of a charge
 
@@ -48,7 +50,7 @@ An unpriced call makes the total cost unknown.
 
 ## Per-attempt usage records
 
-Read `result.usage.entries` on the server. Each immutable record carries a logical
+Read `turn.usage.entries` on the server. Each immutable record carries a logical
 `runId` and a unique `id`. Deduplicate deliveries by record ID. A recovery can
 share the run ID and add new work. A repeated receipt adds no work.
 

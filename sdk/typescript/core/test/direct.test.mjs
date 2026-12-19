@@ -251,7 +251,7 @@ test('Workers binds approval, execution and metering to one scoped request', asy
   const session = {
     scope: ['venue', 'alice'],
     context: { allowed: true, secret: 'never-send' },
-    limitTokens: 1000 - 8,
+    limitTokens: 992,
   };
   const response = await handleAgent(assistant, post(), session);
   assert.equal(response.status, 200);

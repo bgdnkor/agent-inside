@@ -9,7 +9,6 @@ export type { AgentOf, AgentOptions, Provider } from './agent/create.js';
 
 export type { Agent, ScopedAgent, Thread, StreamedRun, RunEvent } from './types/agent.js';
 export type { RunOptions, ThreadRunOptions } from './agent/request.js';
-export { summarizeRun } from './usage/summary.js';
 export { type RunResult, type Usage } from './types/result.js';
 
 export type { ActionContext, ToolContext } from './types/tool.js';

@@ -54,7 +54,7 @@ type Transport = (Connection | StructuredFactory) & {
 /** A provider that also ships default model ids per tier. */
 export type Provider = Transport & { models: Record<Tier, string> };
 
-// Bind immutable provider settings once. Each request still owns its tools, history and allowance.
+// Bind immutable provider settings once. Each request owns its tools, history and token limit.
 export function prepareStructured(settings: {
   provider: Transport;
   models: Record<Tier, string>;

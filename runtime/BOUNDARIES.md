@@ -21,15 +21,17 @@ ownership across the runtime and its hosts.
 | Tools | Portable schema constraints, eligible batches, dispatch order and disclosure rules | Native type hints, Standard Schema transforms, validated inputs, actual functions and app-specific projections |
 | Approval | What requires approval, what it must match and how a receipt affects the turn | Authenticated identity, user decision, atomic consumption, idempotent commit and reconciliation |
 | Context | Selection, compression policy, ordering and snapshot invariants | History pages, token measurements, summary calls, storage and locking |
-| Usage | Charge arithmetic and token checks | Usage reports, rates, account identity and atomic reservations and settlement |
+| Usage | Charge arithmetic and token checks | Provider receipts, rates and the remaining token count for this run |
 | Auth | Scope intersection and delegation rules | Login, OAuth protocol, credential verification, revocation and current membership |
 | MCP | Shared tool contract, allowed operations and result mapping | Protocol SDK, session and transport. Direct calls stay usable without a model or a chat loop |
 | Events | Ordering, public failure categories and retry safety | Native exceptions, cancellation, delivery, OpenTelemetry export and framework integration |
 
 ## What the bindings share
 
-- [Billing](src/billing.rs) prices a receipt and compares exact decimal
-  amounts. [Limits](src/limits.rs) checks token totals and exhaustion. The app owns account balances, billing periods and concurrent reservations.
+- [Billing](src/billing.rs) prices each receipt with decimal arithmetic.
+  [Limits](src/limits.rs) checks token totals and exhaustion. Applications
+  own accounts, periods and concurrent reservations. A missing count
+  leaves the total unknown and stops further inference on a limited run.
 - [Signals](src/signals.rs) resolves conflicting status codes and provider
   codes and converts fractional retry delays to milliseconds. The client
   reads HTTP headers, performs the wait and observes cancellation.

@@ -690,10 +690,10 @@ execute: (call: ToolCall, ctx: unknown) =>
 
 ###### Parameters
 
-| Parameter | Type                                                    |
-| --------- | ------------------------------------------------------- |
-| `call`    | [`ToolCall`](@agent-inside.core.structured.md#toolcall) |
-| `ctx`     | `unknown`                                               |
+| Parameter | Type       |
+| --------- | ---------- |
+| `call`    | `ToolCall` |
+| `ctx`     | `unknown`  |
 
 ###### Returns
 
@@ -765,10 +765,10 @@ Validate the proposed call and optionally report invalid fields.
 
 ###### Parameters
 
-| Parameter  | Type                                                    |
-| ---------- | ------------------------------------------------------- |
-| `call`     | [`ToolCall`](@agent-inside.core.structured.md#toolcall) |
-| `invalid?` | (`fields`: `string`[]) => `void`                        |
+| Parameter  | Type                             |
+| ---------- | -------------------------------- |
+| `call`     | `ToolCall`                       |
+| `invalid?` | (`fields`: `string`[]) => `void` |
 
 ###### Returns
 
@@ -877,10 +877,10 @@ Validate the proposed call and optionally report invalid fields.
 
 ###### Parameters
 
-| Parameter  | Type                                                    |
-| ---------- | ------------------------------------------------------- |
-| `call`     | [`ToolCall`](@agent-inside.core.structured.md#toolcall) |
-| `invalid?` | (`fields`: `string`[]) => `void`                        |
+| Parameter  | Type                             |
+| ---------- | -------------------------------- |
+| `call`     | `ToolCall`                       |
+| `invalid?` | (`fields`: `string`[]) => `void` |
 
 ###### Returns
 
@@ -906,10 +906,10 @@ execute(call: ToolCall, ctx: unknown): Promise<
 
 ###### Parameters
 
-| Parameter | Type                                                    |
-| --------- | ------------------------------------------------------- |
-| `call`    | [`ToolCall`](@agent-inside.core.structured.md#toolcall) |
-| `ctx`     | `unknown`                                               |
+| Parameter | Type       |
+| --------- | ---------- |
+| `call`    | `ToolCall` |
+| `ctx`     | `unknown`  |
 
 ###### Returns
 
@@ -1415,10 +1415,10 @@ execute: (call: ToolCall, ctx: unknown) =>
 
 ###### Parameters
 
-| Parameter | Type                                                    |
-| --------- | ------------------------------------------------------- |
-| `call`    | [`ToolCall`](@agent-inside.core.structured.md#toolcall) |
-| `ctx`     | `unknown`                                               |
+| Parameter | Type       |
+| --------- | ---------- |
+| `call`    | `ToolCall` |
+| `ctx`     | `unknown`  |
 
 ###### Returns
 
@@ -1490,10 +1490,10 @@ Validate the proposed call and optionally report invalid fields.
 
 ###### Parameters
 
-| Parameter  | Type                                                    |
-| ---------- | ------------------------------------------------------- |
-| `call`     | [`ToolCall`](@agent-inside.core.structured.md#toolcall) |
-| `invalid?` | (`fields`: `string`[]) => `void`                        |
+| Parameter  | Type                             |
+| ---------- | -------------------------------- |
+| `call`     | `ToolCall`                       |
+| `invalid?` | (`fields`: `string`[]) => `void` |
 
 ###### Returns
 
@@ -1602,10 +1602,10 @@ Validate the proposed call and optionally report invalid fields.
 
 ###### Parameters
 
-| Parameter  | Type                                                    |
-| ---------- | ------------------------------------------------------- |
-| `call`     | [`ToolCall`](@agent-inside.core.structured.md#toolcall) |
-| `invalid?` | (`fields`: `string`[]) => `void`                        |
+| Parameter  | Type                             |
+| ---------- | -------------------------------- |
+| `call`     | `ToolCall`                       |
+| `invalid?` | (`fields`: `string`[]) => `void` |
 
 ###### Returns
 
@@ -1631,10 +1631,10 @@ execute(call: ToolCall, ctx: unknown): Promise<
 
 ###### Parameters
 
-| Parameter | Type                                                    |
-| --------- | ------------------------------------------------------- |
-| `call`    | [`ToolCall`](@agent-inside.core.structured.md#toolcall) |
-| `ctx`     | `unknown`                                               |
+| Parameter | Type       |
+| --------- | ---------- |
+| `call`    | `ToolCall` |
+| `ctx`     | `unknown`  |
 
 ###### Returns
 
@@ -2287,30 +2287,6 @@ Parse a JSON or multipart message and untrusted context. Authenticate and limit 
 `context`: `Record`\<`string`, `unknown`\>;
 `message`: [`AgentInput`](#agentinput);
 \}\>
-
----
-
-### summarizeRun()
-
-```ts
-function summarizeRun(
-  turn: Pick<RunResult, 'trace' | 'usage'>,
-  ...external: readonly (Counts | undefined)[]
-): Counts & object;
-```
-
-Server-side reporting only. External calls do not change the turn or consume its token limit.
-
-#### Parameters
-
-| Parameter     | Type                                                        |
-| ------------- | ----------------------------------------------------------- |
-| `turn`        | `Pick`\<[`RunResult`](#runresult), `"trace"` \| `"usage"`\> |
-| ...`external` | readonly (`Counts` \| `undefined`)[]                        |
-
-#### Returns
-
-`Counts` & `object`
 
 ---
 

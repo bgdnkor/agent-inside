@@ -269,7 +269,7 @@ export function managedRuntime(options: ConnectedOptions, automatic = false): Ru
       ? !('models' in options.provider)
       : typeof options.provider.model !== 'function')
   )
-    throw new TypeError('Expected a model provider. For direct transports import @agent-inside/core/structured.');
+    throw new TypeError('Expected a model provider. Pass direct transports to createAgent as the model.');
   if (typeof options.provider.jev !== 'function') throw new TypeError('Expected provider.jev');
   const { provider, models: overrides, ...rest } = options;
   if (provider.model === undefined) {

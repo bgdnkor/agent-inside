@@ -106,15 +106,37 @@ for (const kind of ['workers', 'sdk']) {
   test(kind + ' charges actual usage across admission limits', async () => {
     const { provider, requests } = setup(kind);
     const agent = createAgent({ provider });
-    for (const [maxTokens, used] of [
+    for (const [limitTokens, used] of [
       [0, 0],
       [1, 2],
       [3, 7],
     ]) {
-      const turn = await agent.run('hi', { limitTokens: maxTokens });
+      const turn = await agent.run('hi', { limitTokens });
       assert.equal(turn.finishReason, 'budget_exceeded');
       assert.equal(turn.usage.totalTokens, used);
     }
+    assert.equal(requests.length, 1);
+  });
+
+  test(kind + ' reports all tokens to the host even when the HTTP turn stops at its limit', async () => {
+    const { provider, requests } = setup(kind);
+    const agent = createAgent({ provider });
+    const totals = [];
+    const response = await agent.handle(
+      new Request('https://shop.test/chat', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ message: 'hi' }),
+      }),
+      {
+        limitTokens: 3,
+        onEvent(event) {
+          if (event.type === 'run.completed') totals.push(event.totalTokens);
+        },
+      },
+    );
+    assert.equal(response.status, 429);
+    assert.deepEqual(totals, [7]);
     assert.equal(requests.length, 1);
   });
 
@@ -290,7 +312,7 @@ for (const kind of ['sdk', 'workers']) {
   });
 }
 
-test('a failed generation and retry settle once even after unsubscribe and observer failure', async () => {
+test('a failed generation and retry report one total after unsubscribe and observer failure', async () => {
   const { provider } = setup('sdk', { failures: 1, failedTokens: 21 });
   const totals = [];
   assert.throws(() => createAgent({ provider, onUsage() {} }), /onUsage/);
@@ -360,7 +382,12 @@ for (const kind of ['sdk', 'workers'])
     const agent = register({ model });
     for (const limitTokens of [-1, 0.5, Infinity, NaN, 2 ** 53, null, false, '1'])
       await assert.rejects(agent.run('hi', { limitTokens }), /Invalid limitTokens/);
-    await assert.rejects(agent.run('hi', { limits: { maxTokens: 1 } }), /maxTokens/);
+    for (const limits of [
+      { maxTokens: 1 },
+      Object.create({ maxTokens: 0 }),
+      Object.defineProperty({}, 'maxTokens', { value: 0 }),
+    ])
+      await assert.rejects(agent.run('hi', { limits }), /maxTokens/);
     await assert.rejects(agent.run('hi', { budget: { limitTokens: 100, store: {} } }), /budget/);
   });
 

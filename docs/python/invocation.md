@@ -12,7 +12,8 @@ result = await agent.run(
 )
 ```
 
-Set [remaining tokens](usage.md) with `limit_tokens`. Pass other per-run limits as a dictionary of integers under `limits`.
+Pass the [remaining tokens](usage.md) for the whole run as `limit_tokens`.
+Pass a dictionary of integer limits under `limits` for the following controls.
 
 | Limit | What it controls |
 | --- | --- |

@@ -85,7 +85,17 @@ impl Turn {
         )
     }
 
-    pub(super) fn interrupt(&mut self, cancelled: bool) -> String {
+    pub(super) fn interrupt(&mut self, cancelled: bool, pending: Option<&str>) -> String {
+        // A provider may have returned usage before the host could submit
+        // the receipt. Record it once, while the current tier is still known.
+        if matches!(
+            self.phase,
+            Phase::Start | Phase::Generate | Phase::Review(..)
+        ) && let Some(raw) = pending
+        {
+            let receipt = serde_json::from_str(raw).unwrap_or_default();
+            self.usage.record_partial(self.stage(), &receipt);
+        }
         let write = matches!(self.phase, Phase::Write);
         self.phase = Phase::End;
         let mut out = vec![];

@@ -525,7 +525,7 @@ impl Turn {
             return Err("unexpected steering");
         }
         self.phase = Phase::End;
-        // Journal recovery owns neither a model route nor a new inference allowance.
+        // Journal recovery has no model route.
         // Keep the correction queued and the original approval untouched.
         if self.tiers.is_empty() {
             return Ok(json!({"stop":"thread_conflict"}));
@@ -585,7 +585,7 @@ impl Turn {
             }
             if classified {
                 self.usage
-                    .add("classify", receipt.tokens, &receipt.charge)?;
+                    .record("classify", receipt.tokens, &receipt.charge)?;
             }
         }
         if receipt.dialogue.is_some() && !matches!(self.phase, Phase::Start) {
@@ -628,7 +628,7 @@ impl Turn {
         }
         if provider {
             self.usage
-                .add(self.stage(), receipt.tokens, &receipt.charge)?;
+                .record(self.stage(), receipt.tokens, &receipt.charge)?;
         }
 
         match (receipt.operation, receipt.journal) {
@@ -644,7 +644,8 @@ impl Turn {
         }
 
         // Account for the full response before accepting a proposal.
-        if (provider || matches!(self.phase, Phase::Start)) && self.usage.exhausted() {
+        // An existing approval can resume or reconcile without model work.
+        if (matches!(self.phase, Phase::Start) || provider) && self.usage.exhausted() {
             self.phase = Phase::End;
             return Ok(json!({"stop":"budget_exceeded"}));
         }

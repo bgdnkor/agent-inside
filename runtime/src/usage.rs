@@ -8,12 +8,12 @@ use crate::{
 
 #[derive(Clone, Default)]
 pub struct Usage {
-    pub tokens: Option<u64>,
+    tokens: Option<u64>,
     input: Option<u64>,
     output: Option<u64>,
-    pub known_tokens: u64,
-    pub known_cost: BigDecimal,
-    pub unpriced: bool,
+    known_tokens: u64,
+    known_cost: BigDecimal,
+    unpriced: bool,
     pub attempts: Vec<Value>,
     pub rates: Value,
     limit: Option<u64>,
@@ -62,17 +62,15 @@ impl Usage {
         Ok(())
     }
 
-    pub fn add(
-        &mut self,
-        stage: &str,
-        tokens: Option<u64>,
-        charge: &Value,
-    ) -> Result<(), &'static str> {
-        self.record(stage, tokens, charge)?;
-        if tokens.is_none() && self.limit.is_some() {
-            return Err("missing token count");
-        }
-        Ok(())
+    // Malformed or interrupted responses can contain a charge even when
+    // their token total is incomplete. Never coerce an invalid count to zero.
+    pub fn record_partial(&mut self, stage: &str, receipt: &Value) {
+        let tokens = receipt["tokens"]
+            .as_u64()
+            .filter(|n| *n <= MAX - self.known_tokens);
+        // The filtered count always fits the remaining safe-integer range.
+        self.record(stage, tokens, &receipt["charge"])
+            .expect("bounded token total");
     }
 
     pub fn exhausted(&self) -> bool {

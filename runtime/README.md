@@ -253,10 +253,9 @@ values. Use async functions for nontrivial I/O as sync functions run inline.
   Rust reports input, output, total and cost separately under `usage`.
   Missing input counts leave `result.usage.input_tokens` unknown even when
   the provider reports a total. A run stopped before inference has
-  zero usage. Without complete totals, `result.usage.total_tokens` is unknown. An optional
-  `limit_tokens` requires counts on all model calls. Rust charges the full
-  response before admitting more work, including approval. Accepted final
-  text needs no further work.
+  zero usage. Without complete totals, `result.usage.total_tokens` is unknown.
+  With `limit_tokens`, missing counts stop inference. Rust records the full
+  reported usage even when a response exceeds the remaining allowance.
 - `Metered(value, tokens, charge)` accepts optional provider metadata.
   Rust uses reported USD `cost` first, then estimates from `inputTokens`,
   `cachedInputTokens`, `outputTokens` and the actual model's `rate` per
@@ -286,6 +285,7 @@ values. Use async functions for nontrivial I/O as sync functions run inline.
 Pass the remaining token count as `limit_tokens` in Python. The private Workers
 probe uses the native `maxTokens` field. Zero skips inference. A response can
 exceed the limit. Count its full usage before computing the next allowance.
+A pending action can still be reviewed, approved or reconciled without inference.
 See [token limit tests](../eval/turn/budget.test.mjs).
 
 Use `provider.classify(question)` in Python or a `routing` callback in Workers for paid classification. Return a Python `Metered` or Workers `{ value, tokens, cost }`
@@ -304,7 +304,7 @@ the receipt. It asserts that only one reservation exists.
 Keep the owner scope, thread ID and server-generated run ID. The locked
 row supplies `journal(run_id)` for that operation. Keep this journal private.
 A new request needs its own run ID even when the question is identical.
-After a disconnect, use the same store, owner scope and tool contract.
+After a disconnect, use the same store and tool contract.
 
 ```python
 saved = Agent(model, tools=tools).threads(store, version="booking-v1")
@@ -321,7 +321,8 @@ write. See [recovery](../docs/python/execution.md) for read checkpoints.
 
 Recovery cannot supply consent. Show `turn.interrupt.preview` to the
 authenticated guest and bind the decision to `turn.interrupt.id`. On an
-explicit response, resume the same scoped thread. A zero token limit prevents new inference but does not revoke an explicit approval.
+explicit response, resume the same scoped thread. Supply the current
+`limit_tokens` on each run that can start model work.
 
 ```python
 turn = await thread.resume(

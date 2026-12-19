@@ -76,12 +76,18 @@ test('parallel requests isolate tools, storage and spending even when callbacks 
   };
   const first = handleAgent(assistant, post(), alice);
   await entered;
-  const second = await handleAgent(assistant, post(), session('bob', 30, 500));
+  const [second, exhausted] = await Promise.all([
+    handleAgent(assistant, post(), session('bob', 30, 500)),
+    handleAgent(assistant, post(), session('charlie', 45, 10000)),
+  ]);
   release();
   const a = await first;
   const [aBody, bBody] = await Promise.all([a.json(), second.json()]);
   assert.equal(aBody.data.text, 'red: 12 bottles');
   assert.equal(bBody.data.text, 'red: 30 bottles');
+  assert.deepEqual([aBody.meta.usage.totalTokens, bBody.meta.usage.totalTokens], [16, 16]);
+  assert.equal(exhausted.status, 429);
+  assert.equal((await exhausted.json()).code, 'budget_exceeded');
   assert.notEqual(a.headers.get('X-Thread-Id'), second.headers.get('X-Thread-Id'));
   assert.equal(rows.size, 2);
   assert.doesNotMatch(JSON.stringify([...rows.values()]), /do-not-publish|alice|bob/);
@@ -96,7 +102,7 @@ test('parallel requests isolate tools, storage and spending even when callbacks 
 test('request data is host-only and cannot override fixed settings or use an unscoped fallback', async () => {
   const trusted = session('a', 1);
   const assistant = server();
-  for (const key of ['scope', 'context', 'threadId', 'budget']) {
+  for (const key of ['scope', 'context', 'threadId', 'limitTokens', 'budget']) {
     const response = await handleAgent(assistant, post({ message: 'red', [key]: 'fake' }), trusted);
     assert.equal(response.status, 400);
     assert.equal(response.headers.has('X-Thread-Id'), false);
@@ -240,7 +246,7 @@ test('the HTTP example enforces per-request limits and clears an invalid stored 
   assert.equal(calls, 0);
   await assert.rejects(handleAgent(agent, post(), { maxTokens: 0 }), /Unsupported request option/);
   await assert.rejects(handleAgent(agent, post(), { limits: [] }), /plain limits/);
-  await assert.rejects(handleAgent(agent, post(), { limits: { misspelled: 1 } }), /Unknown invocation limit/);
+  await assert.rejects(handleAgent(agent, post(), { limits: { misspelled: 1 } }), /misspelled/);
 });
 
 test('the first concurrent turns of a session share one thread and a failed request releases the queue', async () => {

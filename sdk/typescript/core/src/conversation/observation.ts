@@ -117,7 +117,7 @@ export class Observation {
   instant(): TraceTiming {
     return { ...this.step(), durationMs: 0, status: 'completed' };
   }
-  // Complete unmetered failures before settlement snapshots the trace.
+  // Complete unmetered failures before taking a trace snapshot.
   async stage<T>(stage: Sample['stage'], signal: AbortSignal | undefined, work: () => Promise<T>): Promise<T> {
     this.start(stage);
     try {

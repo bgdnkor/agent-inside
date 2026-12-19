@@ -560,7 +560,7 @@ it('threads keep the approved conversation and hide the server-side state over H
   const h = setup([[call('red')], '12', 'again']);
   const assistant = createAgent({ model: aiSdk({ models: h.models, jev: h.decide }), tools: h.tools });
   const thread = assistant.thread();
-  const settings = { limitTokens: 100 - 2 };
+  const settings = { limitTokens: 98 };
   const stream = thread.runStreamed('red?', settings);
   const events = [];
   for await (const event of stream.events) events.push(event);

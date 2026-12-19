@@ -97,7 +97,7 @@ class Session:
         return verdict
 
     def classify(self, question):
-        return {"needsReasoning": True} if self.call.get("reasoning") else None
+        return Metered({"needsReasoning": True} if self.call.get("reasoning") else None, 0)
 
     async def ask(self, question, call="{}"):
         self.call = json.loads(call)

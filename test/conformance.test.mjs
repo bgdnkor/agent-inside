@@ -11,6 +11,8 @@ import { createMcpServer } from '@agent-inside/mcp';
 import { connect, localAuth } from '../examples/typescript/support/local-auth.mjs';
 import { actionSdk, lockedStore } from '../sdk/typescript/core/test/action-fixture.mjs';
 import { z } from 'zod';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { offlineProvider } from '../examples/typescript/support/local-provider.mjs';
 const contract = JSON.parse(readFileSync(new URL('fixtures/stock.v1.json', import.meta.url)));
 assert.equal(contract.schemaVersion, 1);
 assert.ok(contract.cases.length > 0);
@@ -250,11 +252,11 @@ for (const channel of ['sdk', 'workers'])
       const decision = { interruptId: first.interrupt.interruptId, approved: true };
       const resume = limitTokens =>
         agent()
-          .thread({ ...owner, id: thread.id })
+          .thread({ id: thread.id, ...owner })
           .resume(decision, { limitTokens });
       const calls = log.length;
       assert.deepEqual(writes, []);
-      await resume(0);
+      await resume(100);
       assert.equal(
         db.prepare('SELECT guests FROM reservations WHERE receipt=?').get(decision.interruptId)?.guests,
         approval.input.guests,
@@ -507,4 +509,54 @@ test('the SDK keeps history only for an explicit conversation and isolates owner
   assert.ok(JSON.stringify(prompts[2]).includes(data.reply));
   assert.equal((await agent.run(data.followUp, { prior: [[data.question, data.reply]] })).threadId, null);
   assert.ok(JSON.stringify(prompts[3]).includes(data.reply));
+});
+
+test('chat and MCP share one paid quote per user, with idempotent retries', async t => {
+  const cases = JSON.parse(readFileSync(new URL('fixtures/tool-contract/quotes.json', import.meta.url)));
+  const receipts = new Map();
+  let current = { user: 'alice', operation: 'first' };
+  const tools = {
+    quote: tool({
+      kind: 'read',
+      enabled: true,
+      description: 'Quote the price for a party',
+      outputSchema: z.string(),
+      inputSchema: z.strictObject({ guests: z.int() }),
+      execute({ guests }, { context: { user, operation } }) {
+        if (!receipts.has(user)) receipts.set(user, { operation, guests, price: '¥' + guests * 4000 });
+        const saved = receipts.get(user);
+        return saved.operation === operation && saved.guests === guests ? saved.price : 'Limit reached';
+      },
+    }),
+  };
+  const server = createMcpServer({ name: 'shop', version: '1', tools });
+  const client = new Client({ name: 'quotes', version: '1' }, { versionNegotiation: { mode: { pin: '2026-07-28' } } });
+  t.after(() => client.close());
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL('https://shop.test/mcp'), {
+      fetch: (url, init) => server.handle(new Request(url, init), { context: current, readOnly: true }),
+    }),
+  );
+  const provider = offlineProvider('quote', prompt => {
+    const last = prompt.at(-1);
+    if (last.role === 'tool') return { type: 'text', text: last.content[0].output.value };
+    const guests = Number(last.content[0].text.match(/\d+/)[0]);
+    return { type: 'tool-call', toolCallId: crypto.randomUUID(), toolName: 'quote', input: JSON.stringify({ guests }) };
+  });
+  const agent = createAgent({ model: aiSdk(provider), tools });
+  for (const { via, user, operation, guests, expected } of cases) {
+    current = { user, operation };
+    const actual =
+      via === 'chat'
+        ? (await agent.run('For ' + guests + '?', { context: current })).text
+        : (await client.callTool({ name: 'quote', arguments: { guests } })).structuredContent;
+    assert.equal(actual, expected, via + ' ' + user);
+  }
+  assert.deepEqual(
+    [...receipts.values()],
+    [
+      { operation: 'first', guests: 2, price: '¥8000' },
+      { operation: 'first', guests: 3, price: '¥12000' },
+    ],
+  );
 });

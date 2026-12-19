@@ -17,7 +17,7 @@ class Usage:
 
 
 def _attach_usage(error, usage):
-    # Preserve the original exception, even if it disallows custom attributes.
+    # Keep the original exception even if the application forbids custom attributes.
     try:
         error.usage = usage
     except (AttributeError, TypeError):

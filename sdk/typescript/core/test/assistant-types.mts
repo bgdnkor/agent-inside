@@ -92,7 +92,7 @@ createAgent({
   tools: registry,
 }).thread();
 
-// @ts-expect-error A token budget cannot be a context byte count.
+// @ts-expect-error No account or token limits on agent registration.
 createAgent({ model: aiSdk(preset), budget: 12000 });
 // @ts-expect-error Tool names come from the map.
 createAgent({ model: aiSdk(preset), tools: [check] });
@@ -218,7 +218,7 @@ if (completed.finishReason === FinishReason.Completed) {
 } else {
   completed.errorCode satisfies string;
 }
-// @ts-expect-error A budget account is distinct from a conversation scope.
+// @ts-expect-error The caller owns balances and passes only a per-run limit.
 shared.run(req, { ...scopeOptions, budget: { limitTokens: 20, scope: 'org' } });
 
 import { createAgentClient, createReplyDecoder, type ClientResult } from '@agent-inside/core/client';

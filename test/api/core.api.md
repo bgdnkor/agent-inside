@@ -43,7 +43,6 @@ Public
 - memoryThreadStore
 - messageHistory
 - readAgentRequest
-- summarizeRun
 - tool
 
 ## @agent-inside/core/access
@@ -80,10 +79,8 @@ Public
 - AgentClient
 - AgentClientError
 - ClientResult
-- agentAccept
 - createAgentClient
 - createReplyDecoder
-- isEventStream
 
 ## @agent-inside/core/context/schema
 
@@ -116,12 +113,6 @@ Public
 - workersJev
 - workersProvider
 
-## @agent-inside/core/structured
-
-Public
-
-- ToolCall
-
 ## @agent-inside/core/tools
 
 Public
@@ -130,7 +121,6 @@ Public
 - ToolKind
 - approvedAction
 - bindTools
-- pageCursor
 - pageToolResult
 
 ## @agent-inside/core/ai-sdk
@@ -331,8 +321,6 @@ import type { ClientResult } from './types/wire.js';
 export type { ClientResult } from './types/wire.js';
 import { type ReplySchema } from './transport/reply.js';
 import type { Transcript } from './context/transcript.js';
-export declare const agentAccept = "text/event-stream, application/json;q=0.9";
-export declare function isEventStream(contentType: string | null): boolean;
 type Progress = (stage: string, detail?: string) => void;
 export declare class AgentClientError extends Error {
     readonly status: number;
@@ -730,7 +718,6 @@ export { createAgent } from './agent/create.js';
 export type { AgentOf, AgentOptions, Provider } from './agent/create.js';
 export type { Agent, ScopedAgent, Thread, StreamedRun, RunEvent } from './types/agent.js';
 export type { RunOptions, ThreadRunOptions } from './agent/request.js';
-export { summarizeRun } from './usage/summary.js';
 export { type RunResult, type Usage } from './types/result.js';
 export type { ActionContext, ToolContext } from './types/tool.js';
 export { tool } from './tools/registry.js';
@@ -962,9 +949,6 @@ export declare function vercelGateway(apiKey: string): PresetProvider;
 import type { StandardJSONSchemaV1, StandardSchemaV1 } from '@standard-schema/spec';
 export type ModelSchema = StandardSchemaV1 & StandardJSONSchemaV1;
 
-// structured.d.ts
-export type { ToolCall } from './types/tool.js';
-
 // testing.d.ts
 import type { ThreadStore } from './conversation/thread-store.js';
 export interface StoreTestOptions {
@@ -974,13 +958,11 @@ export type ThreadStoreFactory = () => ThreadStore | Promise<ThreadStore>;
 export declare function testThreadStore(storeOrFactory: ThreadStore | ThreadStoreFactory, options?: StoreTestOptions): Promise<void>;
 
 // tools.d.ts
-import { z } from 'zod';
 export { ToolKind } from './tools/contract.js';
 export { bindTools } from './tools/binding.js';
 export type { ActionProjection } from './types/tool.js';
 export { approvedAction } from './tools/receipt.js';
 export { pageToolResult } from './tools/result-page.js';
-export declare const pageCursor: z.ZodOptional<z.ZodNullable<z.ZodString>>;
 
 // tools/binding.d.ts
 import { type ExactKeys } from '../utils/options.js';
@@ -1312,7 +1294,6 @@ declare const _default: {
         readonly invalidated: "conflict";
         readonly pending: "approve";
     };
-    readonly turnTokens: 12000;
 };
 
 // transport/errors.d.ts
@@ -1889,14 +1870,6 @@ export interface InvocationLimits {
 }
 export type NoTopLevelLimits = {
     [K in keyof InvocationLimits]?: never;
-};
-
-// usage/summary.d.ts
-import type { RunResult, Usage } from '../types/result.js';
-type Counts = Pick<Usage, 'inputTokens' | 'outputTokens'>;
-export declare function summarizeRun(turn: Pick<RunResult, 'trace' | 'usage'>, ...external: readonly (Counts | undefined)[]): Counts & {
-    completedTools: readonly string[];
-    model: string | null;
 };
 
 // utils/options.d.ts

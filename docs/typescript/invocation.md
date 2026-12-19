@@ -20,7 +20,7 @@ const turn = await agent.run(message, {
 
 `limitTokens` applies to the entire invocation. Your app owns cumulative usage.
 `signal` allows external cancellation. Never copy untrusted JSON into
-these options. Derive the account and ceilings on the server.
+these options. Derive the limits on the server.
 
 | Limit | What it counts |
 | --- | --- |
@@ -113,5 +113,5 @@ batch, with a run ID and a reason only. Reasons include unavailable tools,
 invalid arguments, multiple calls, a rejected review and exhausted budget.
 No names or inputs are exposed to clients. A failure after dispatch uses
 `tool.completed` instead. A failed attempt with no reliable count has
-`usageStatus: 'unknown'` in `turn.usage.calls`. A partial count is a lower bound. A missing count contributes
-zero to the total without implying a free request. Totals include retries and explicit adapter estimates. See [usage and cost sources](usage.md#read-the-provenance-of-a-charge).
+`usageStatus: 'unknown'` in `turn.usage.calls`. A partial count is a lower bound. A missing count makes
+the public total `null`. Totals include retries and explicit adapter estimates. See [usage and cost sources](usage.md#read-the-provenance-of-a-charge).

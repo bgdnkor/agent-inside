@@ -5,7 +5,7 @@ import test from 'node:test';
 import { z } from 'zod';
 import { createAgent, memoryThreadStore, tool, ToolKind } from '@agent-inside/core';
 import { ReplyTool } from '../dist/tools/replies.js';
-import { createAgentClient, createReplyDecoder, isEventStream, AgentClientError } from '@agent-inside/core/client';
+import { createAgentClient, createReplyDecoder, AgentClientError } from '@agent-inside/core/client';
 
 const models = { routine: 'small', reasoning: 'medium', advanced: 'large' };
 function choice(choice, confidence = 1) {
@@ -120,7 +120,7 @@ test('the fetch client handles UTF-8 fragments, progress, budget and server JSON
             c.close();
           },
         }),
-        { headers: { 'Content-Type': 'text/event-stream; charset=utf-8' } },
+        { headers: { 'Content-Type': 'Text/Event-Stream ; charset=utf-8' } },
       );
     },
   });
@@ -129,9 +129,9 @@ test('the fetch client handles UTF-8 fragments, progress, budget and server JSON
   assert.deepEqual(events, ['{Searching}']);
   const unavailable = createAgentClient({
     endpoint: '/',
-    fetch: async () => Response.json({ code: 'budget_busy', message: 'busy' }, { status: 429 }),
+    fetch: async () => Response.json({ code: 'budget_exceeded', message: 'busy' }, { status: 429 }),
   });
-  await assert.rejects(unavailable.send('hi'), { code: 'budget_busy', status: 429 });
+  await assert.rejects(unavailable.send('hi'), { code: 'budget_exceeded', status: 429 });
 });
 
 test('the client only advances history after a whole reply and rejects duplicate or incomplete events', async () => {
@@ -311,10 +311,22 @@ test('a malformed stream cannot later publish a prior valid reply', async () => 
   await assert.rejects(decoder.finish(), AgentClientError);
 });
 
-test('XHR and fetch agree on stream type and error envelopes', () => {
-  assert.equal(isEventStream('Text/Event-Stream ; charset=UTF-8'), true);
-  assert.equal(isEventStream(null), false);
-  assert.equal(isEventStream('text/event-stream-extra'), false);
+test('the client treats missing and lookalike SSE media types as ordinary JSON', async () => {
+  for (const type of [null, 'text/event-stream-extra']) {
+    const client = createAgentClient({
+      endpoint: '/',
+      async fetch() {
+        const reply = Response.json({ data: { message: 'done' }, meta: { threadId: null, usage: { totalTokens: 0 } } });
+        if (type) reply.headers.set('content-type', type);
+        else reply.headers.delete('content-type');
+        return reply;
+      },
+      replySchema: z.object({ message: z.string() }),
+    });
+    assert.equal((await client.send('hello')).data.message, 'done');
+  }
+});
+test('XHR and fetch agree on error envelopes', () => {
   for (const body of [{ code: 'busy' }, '{"code":"busy"}']) {
     assert.equal(AgentClientError.fromResponse(429, body).code, 'busy');
   }

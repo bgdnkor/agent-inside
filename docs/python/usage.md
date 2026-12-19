@@ -1,9 +1,13 @@
 # Usage and cost
 
+A single availability check can involve generation, review and a second
+generation. Read `result.usage.calls` for individual attempts and
+`result.usage.cost` for the total price. Keep the trace on the server.
+
 ## Per-user allowances
 
-Compute the remaining tokens in your application for each run. Use a trusted
-account balance and include concurrent requests in that calculation.
+For a single request with no concurrent work, compute the remaining tokens
+from the authenticated user's balance.
 
 ```python
 remaining = max(0, user.token_limit - user.used_tokens)
@@ -18,10 +22,12 @@ cross the threshold. Record its full usage, even on a `budget_exceeded` stop.
 An unknown total is `None`. Reconcile it with the provider before reusing
 capacity. A missing price is independent of a missing count.
 
-For concurrent requests, reserve capacity atomically in your application
-before starting each run. Record usage on failure and cancellation as well.
-Provider exceptions, failed conversation saves and cancellations can carry observed `error.usage`.
-When `timeout_ms` expires, Python wraps cancellation in `TimeoutError`. Check
-`getattr(error.__cause__, "usage", None)` for charges observed before the timeout.
-Keep billing periods and balances separate from conversation state.
-Use provider quotas for hard spending limits.
+For concurrent requests, [reserve tokens atomically in your application](../architecture.md#account-for-usage-across-requests).
+Pass a fresh allowance when a recovery can call the model again.
+Use `limits={"max_output_tokens": 800}` to cap the output of each generation.
+Custom providers should [report token counts with Metered](providers/README.md#implement-the-provider).
+
+When streaming, the final event carries `result`. If the consumer closes
+the iterator early, check `total_tokens` on the `run.completed` event
+sent to `on_event`. Provider exceptions, failed conversation saves and
+cancellations can carry observed `error.usage`. Count each attempt once.

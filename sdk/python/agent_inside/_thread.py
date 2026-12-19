@@ -195,7 +195,7 @@ async def _stream(run, question, options):
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
         if not task.cancelled():
-            task.result()  # Surface settlement failures on early close.
+            task.result()  # Surface failures on early close.
 
 
 def _dialogue(pairs):
@@ -358,36 +358,42 @@ class Thread:
             await self._save(row)
 
     async def _run(self, question, options, recover=None, decision=None):
-        try:
-            return await self._submit(question, options, recover, decision)
-        except _ThreadError as error:
-            return Result(
-                None,
-                error.code,
-                Usage(0, 0, 0, 0),
-                thread_id=self.id,
-                error_code=error.code,
-                run_id=options.get("run_id") or recover or str(uuid.uuid4()),
-            )
-
-    async def _submit(self, question, options, recover, decision):
+        result = None
         thread = self
         key = self._scope, self.id
         agent = self._agent
         if agent._storage is None and not self._new:
             thread = agent._running.get(key) or agent._threads.get(key, self)
-        async with _deadline(options), thread._session() as row:
-            if row is None:
-                # Wait on the first turn's lock, then check that it committed.
-                # Only the original handle can retry a failed first exchange.
-                if not self._new and agent._threads.get(key) is not thread:
-                    raise _ThreadError("thread_not_found")
-                agent._running[key] = thread
-            try:
-                return await thread._run_locked(row, question, options, recover, decision)
-            finally:
+        try:
+            async with _deadline(options), thread._session() as row:
                 if row is None:
-                    del agent._running[key]
+                    # Wait on the first turn's lock, then check that it committed.
+                    # Only the original handle can retry a failed first exchange.
+                    if not self._new and agent._threads.get(key) is not thread:
+                        raise _ThreadError("thread_not_found")
+                    agent._running[key] = thread
+                try:
+                    result, messages = await thread._run_locked(row, question, options, recover, decision)
+                    if messages is not None:
+                        await thread._finish(row, messages, result)
+                    return replace(result, thread_id=self.id)
+                finally:
+                    if row is None:
+                        del agent._running[key]
+        except _ThreadError as error:
+            return Result(
+                None,
+                error.code,
+                getattr(error, "usage", Usage(0, 0, 0, 0)),
+                thread_id=self.id,
+                error_code=error.code,
+                run_id=options.get("run_id") or recover or str(uuid.uuid4()),
+            )
+        except BaseException as error:
+            # Both row.save and the transaction's final commit may fail.
+            if result is not None:
+                _attach_usage(error, result.usage)
+            raise
 
     async def _run_locked(self, row, question, options, recover, decision):
         if decision and self._receipt and not self._checkpoint:
@@ -396,7 +402,7 @@ class Thread:
             if resume_decision(receipt["state"], approved, key == receipt["id"], False, True) != "acknowledge":
                 raise _ThreadError("invalid_request")
             text = "Action completed." if approved else "Action declined. No action taken."
-            return Result(text, "completed", Usage(0, 0, 0, 0), run_id=receipt["run_id"], thread_id=self.id)
+            return Result(text, "completed", Usage(0, 0, 0, 0), run_id=receipt["run_id"]), None
         messages, journal = self._prepare(row, question, options, recover, decision)
         if decision and not decision[1]:
             record = await journal.load()
@@ -425,12 +431,7 @@ class Thread:
                 run_id=result.run_id,
                 state="declined" if decision and not decision[1] else "completed",
             )
-        try:
-            await self._finish(row, messages, result)
-        except BaseException as error:
-            _attach_usage(error, result.usage)
-            raise
-        return replace(result, thread_id=self.id)
+        return result, messages
 
     async def run(self, question, **options) -> Result:
         """Run a question with the conversation history and save the exchange on completion."""

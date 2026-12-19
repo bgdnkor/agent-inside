@@ -28,7 +28,8 @@ _LIMITS = {
 }
 
 
-def _unpack(result, metadata):
+def _unpack(result):
+    metadata = {}
     if isinstance(result, Metered):
         # An unmetered classification still ran, even if it chose no route.
         metadata.update(tokens=result.tokens, charge=result.charge if result.charge is not None else {})
@@ -41,18 +42,8 @@ def _unpack(result, metadata):
             "status": result.status,
             "code": result.code,
         }
-        return None
-    return result
-
-
-def _usage(turn, summary):
-    return Usage(
-        summary["inputTokens"],
-        summary["outputTokens"],
-        summary["totalTokens"],
-        summary["cost"],
-        tuple(json.loads(turn.attempts())),
-    )
+        return None, metadata
+    return result, metadata
 
 
 def _answer(schema, text):
@@ -90,6 +81,18 @@ def _visible(history, plan):
             rows.append({"results": values})
         offset += len(group)
     return deepcopy(rows)
+
+
+def _usage(turn, summary=None):
+    if summary is None:
+        summary = json.loads(turn.usage_summary())
+    return Usage(
+        summary["inputTokens"],
+        summary["outputTokens"],
+        summary["totalTokens"],
+        summary["cost"],
+        tuple(json.loads(turn.attempts())),
+    )
 
 
 class Agent:
@@ -177,12 +180,10 @@ class Agent:
                 raise ValueError("Ephemeral data exceeds 16 KiB")
         schema = _schema(output, result="answer") if output is not None else None
         catalog = [entry async for entry in self._operations.available(context, writes=journal is not None)]
-        settings = {v: limits[k] for k, v in _LIMITS.items() if v and k in limits}
+        native_limits = {v: limits[k] for k, v in _LIMITS.items() if v and k in limits}
         if limit_tokens is not None:
-            if type(limit_tokens) is not int or limit_tokens < 0:
-                raise ValueError("Invalid limit_tokens")
-            settings["maxTokens"] = limit_tokens
-        turn = Turn.configured(_wire(settings), _wire(catalog))
+            native_limits["maxTokens"] = limit_tokens
+        turn = Turn.configured(_wire(native_limits), _wire(catalog))
         reads = await bind_catalog(catalog) if bind_catalog is not None else None
         trace = []
         turn.watch()
@@ -196,16 +197,16 @@ class Agent:
             cancelled = None
             for event in events:
                 try:
-                    await _invoke(on_event, {**event, "run_id": run_id})
+                    detail = {**event, "run_id": run_id}
+                    if event["type"] == "run.completed":
+                        detail["total_tokens"] = json.loads(turn.usage_summary())["totalTokens"]
+                    await _invoke(on_event, detail)
                 except asyncio.CancelledError as error:
                     cancelled = error
                 except Exception:
                     pass  # Diagnostic observers cannot change dispatch.
             if cancelled is not None:
                 raise cancelled
-            if events:
-                # A synchronous observer can also cancel the current task.
-                await asyncio.sleep(0)
 
         saved = await _invoke(journal.load) if journal is not None else None
         pending = {}
@@ -229,21 +230,20 @@ class Agent:
                 reads,
             )
         except BaseException as error:
-            receipt = None
-            if "tokens" in pending:
-                try:
-                    receipt = _wire({"tokens": pending["tokens"], "charge": pending["charge"]})
-                except (ValueError, TypeError):
-                    receipt = "{}"
+            # The provider may have run even if validation failed before turn.step.
+            try:
+                receipt = _wire(pending["usage"]) if pending else None
+            except (TypeError, ValueError, RecursionError):
+                receipt = "{}"
             events = turn.finish(isinstance(error, asyncio.CancelledError), receipt)
-            _attach_usage(error, _usage(turn, json.loads(turn.usage_summary())))
+            _attach_usage(error, _usage(turn))
             await publish(json.loads(events))
             raise
 
     async def _drive(
         self,
         turn,
-        usage,
+        pending,
         publish,
         trace,
         question,
@@ -265,10 +265,10 @@ class Agent:
         request = {}
 
         async def infer(fn, *args, **kwargs):
-            result = await _invoke(fn, question, *args, **kwargs)
-            if "generate" in request or "review" in request:
-                usage.update(tokens=None, charge={})
-            return _unpack(result, usage)
+            pending["usage"] = {}
+            value, metadata = _unpack(await _invoke(fn, question, *args, **kwargs))
+            pending["usage"] = {k: metadata[k] for k in ("tokens", "charge") if k in metadata}
+            return value, metadata
 
         def finish(reason):
             failure = receipt.get("failure") if reason == "unavailable" else None
@@ -279,8 +279,7 @@ class Agent:
             )
             if failure:
                 code = Turn.failure_reason(_wire(failure)) or reason
-            summary = json.loads(turn.usage_summary()) if reason == "forbidden" else request["usage"]
-            usage = _usage(turn, summary)
+            usage = _usage(turn, request.get("usage"))
             return Result(
                 request.get("complete"),
                 reason,
@@ -300,11 +299,13 @@ class Agent:
 
         answer = accepted_text = None
         offered = {}
-        response = None
+        response, usage = None, {}
         if saved is None and turn.can_classify():
             classify = getattr(self._model, "classify", None)
             if classify is not None:
-                response = await infer(classify)
+                response, usage = await infer(classify)
+                # A classifier that returned no route still ran.
+                usage.setdefault("charge", {})
             rates = getattr(self._model, "rates", None)
             if rates is not None:
                 response = {**(response or {}), "rates": rates}
@@ -318,12 +319,13 @@ class Agent:
             if request.get("steerable") and steering is not None and "failure" not in usage:
                 receipt["steer"] = steering.peek()
             encoded = _wire(receipt)
-            usage.clear()  # Rust accounts for this receipt even if step rejects it.
+            pending.clear()
             request = json.loads(turn.step(encoded))
-            # Record a returned provider receipt before delivering cancellation.
-            # No requested operation has been dispatched yet.
-            await asyncio.sleep(0)
             await publish(request.get("events", ()))
+            # Record a synchronous provider receipt and deliver its events
+            # before yielding to cancellation. No new work has started yet.
+            await asyncio.sleep(0)
+            usage = {}
             if "generate" in request:
                 if self._model is None:
                     raise TypeError("A model is required for generation")
@@ -351,7 +353,7 @@ class Agent:
                     )
                     generation_history.insert(boundary, {"ephemeral": temporary})
                 generate = self._model.generate
-                response = await infer(
+                response, usage = await infer(
                     generate,
                     **_optional_keyword(generate, "max_parallel_reads", data["maxParallelReads"]),
                     tools=deepcopy(offered),
@@ -385,7 +387,7 @@ class Agent:
             elif "review" in request:
                 rubric = json.loads(request["rubric"])
                 rubric["instructions"] += guidance
-                response = await infer(
+                response, usage = await infer(
                     self._model.review,
                     deepcopy(request["review"]),
                     rubric=rubric,

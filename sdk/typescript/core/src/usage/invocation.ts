@@ -1,5 +1,6 @@
 import minToolOutputBytes from '../context/min-output.js';
 import policy from '../loop/policy.js';
+import { checkKeys } from '../utils/options.js';
 
 export function stepLimit(maxSteps: number = policy.defaultSteps) {
   if (!Number.isInteger(maxSteps) || maxSteps < 0 || maxSteps > policy.maxSteps)
@@ -36,10 +37,7 @@ export function checkLimitPlacement(options: object) {
 
 export function validateLimits(limits?: InvocationLimits): InvocationLimits | undefined {
   if (limits === undefined) return;
-  if (!limits || typeof limits !== 'object' || Array.isArray(limits)) throw new TypeError('Expected a limits object');
-  for (const key of Object.keys(limits)) {
-    if (!Object.hasOwn(minima, key)) throw new TypeError('Unknown invocation limit: ' + key);
-  }
+  checkKeys(limits, keys, 'invocation limit');
   const snapshot: Partial<Record<keyof InvocationLimits, number>> = {};
   for (const key of keys) {
     const value = limits[key];

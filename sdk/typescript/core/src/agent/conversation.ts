@@ -139,7 +139,7 @@ export function bindAgent(
         throw error;
       }
       let result: ConversationResult | undefined;
-      let settled: TurnError | undefined;
+      let interrupted: TurnError | undefined;
       async function execute(run: RunContext): Promise<RunResult> {
         const { observation, request } = run;
         observation.titles = titles;
@@ -209,7 +209,7 @@ export function bindAgent(
           if (error instanceof TurnError && error.cause instanceof ExpiredAttachment)
             return finishTurn(id, error, { errorCode: 'thread_conflict' });
           if (error instanceof TurnError && error.cause instanceof Pause) {
-            settled = error;
+            interrupted = error;
             signal.throwIfAborted();
             if (id === null || !execution?.interrupts) return finishTurn(id, error, { errorCode: 'forbidden' });
             try {
@@ -269,7 +269,7 @@ export function bindAgent(
           } catch (error) {
             if (error instanceof InvalidAdmission) throw error;
             return run.finish(
-              finishTurn(id, result ?? settled ?? (error instanceof TurnError ? error : undefined), {
+              finishTurn(id, result ?? interrupted ?? (error instanceof TurnError ? error : undefined), {
                 errorCode: run.signal.aborted ? 'cancelled' : 'internal_error',
               }),
             );

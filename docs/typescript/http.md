@@ -44,8 +44,8 @@ scope, token limits and thread ownership under server control.
 ## Share one agent
 
 Serialize requests for the same chat before reading the session’s thread ID,
-including the first request. Keep the thread store and usage ledger durable
-when multiple workers serve the same user.
+including the first request. Resolve `limitTokens` in your application and
+[record usage](usage.md) from the turn before returning the public reply.
 
 Register the model and tools once per worker and bind the conversation store. At request time, authenticate the user and
 resolve their permissions. Use a thread to inspect the result before saving the session.
@@ -78,14 +78,14 @@ export async function handle(
   session: Session,
   context: Pick<Services, "inventory">,
   limitTokens: number,
-  usedTokens: number,
 ) {
   const { tenantId, userId, threadId, canReadStock } = session;
   const thread = agent.thread({ id: threadId, scope: [tenantId, userId] });
   const turn = await thread.run(request, {
     context: { ...context, canReadStock },
-    limitTokens: Math.max(0, limitTokens - usedTokens),
+    limitTokens,
   });
+  // Record turn.usage in your application, including on failure or interruption.
   if (turn.finishReason === 'completed' || turn.finishReason === 'interrupted') session.threadId = turn.threadId;
   if (turn.errorCode === 'thread_not_found' && session.threadId === threadId) delete session.threadId;
   return turn.toResponse();

@@ -42,9 +42,9 @@ The public HTTP response excludes the execution ID.
 
 Cancellation stops work but preserves saved evidence. After cancellation or
 disconnect, pass the same trusted context to `await thread.discard(turn.runId, { context })` to abandon a read checkpoint or a pending approval.
-Recovering a pending approval returns the saved preview without executing the action. Supply fresh context and any per-run token limit. Discard returns
+Recovering a pending approval returns the saved preview without executing the action. Supply fresh context. Discard returns
 true only when the matching checkpoint was removed.
-It preserves conversation history and settled charges. A stale ID, different
+It preserves conversation history and recorded usage. A stale ID, different
 owner, claim or write receipt prevents removal. Store failures reject.
 
 Recovery from a read starts a new, separately metered inference segment. Pass the current `limitTokens` on each segment.

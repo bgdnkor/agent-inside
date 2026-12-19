@@ -91,7 +91,7 @@ test('authorize after acquiring the thread lock and refresh services for each tu
   assert.equal(rows.size, 1);
 });
 
-test('rejoining with the same local access version isolates history without resetting spending', async () => {
+test('rejoining with a new owner scope cannot read prior history or spend tokens on the stale thread', async () => {
   let membership = 'first';
   const agent = createAgent({ provider, tools });
   const handle = id => agent.thread({ scope: ['alice', membership], id });

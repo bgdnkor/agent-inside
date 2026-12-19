@@ -164,7 +164,6 @@ Generated from source comments by `npm run api:update`.
   - `conversations.save` Persist the conversation snapshot under its scoped key.
   - `checkpoint` Return the newly accepted checkpoint with its original reply ID, if one was saved.
 - `readAgentRequest` Parse a JSON or multipart message and untrusted context. Authenticate and limit body size first.
-- `summarizeRun` Server-side reporting only. External calls do not change the turn or consume its token limit.
 - `tool` Declare a portable read, proposal or confirmed action. The map key supplies its name.
 
 ### Types
@@ -273,13 +272,11 @@ Generated from source comments by `npm run api:update`.
 
 - `AgentClientError` Report an unsuccessful agent request to the caller.
   - `static fromResponse` Build an error from an HTTP status and a parsed or raw response body.
-- `agentAccept` Request an event stream with JSON as a fallback.
 - `createAgentClient` Create an HTTP client for an agent endpoint.
 - `createReplyDecoder` Decode streamed reply events incrementally.
   - `feed` Append the next chunk of a server-sent event stream.
   - `cumulative` Supply all response text received so far and decode only the new suffix.
   - `finish` Close the decoder and validate the final reply, optionally supplied as a JSON body.
-- `isEventStream` Check whether a response carries server-sent events.
 
 ### Types
 
@@ -361,12 +358,6 @@ Generated from source comments by `npm run api:update`.
 - `WorkersProviderOptions` Request overrides and the default generation output limit.
   - `settings` Resolve the request settings for a model.
 
-## @agent-inside/core/structured
-
-### Types
-
-- `ToolCall` A model's requested operation and arguments, optionally accompanied by a provider-side result or error.
-
 ## @agent-inside/core/tools
 
 ### Values
@@ -376,7 +367,6 @@ Generated from source comments by `npm run api:update`.
   - `consume` Claim approval for this input and invocation exactly once.
   - `execute` Run only with the unchanged input and matching approval receipt.
 - `bindTools` Bind named tools for direct invocation with argument validation, access checks and approval handling.
-- `pageCursor` Optional Zod input for the opaque cursor returned by pageToolResult.
 - `pageToolResult` Call with a freshly authorized JSON result. A cursor identifies content, never access.
 
 ### Types

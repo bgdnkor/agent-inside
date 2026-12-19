@@ -30,7 +30,7 @@ if (turn.finishReason === 'completed') session.threadId = thread.id;
 ```
 
 A configured store requires a trusted scope. Keep handles private and bind
-current services, token limit and cancellation on each call. An unknown ID or
+current services, `limitTokens` and cancellation on each call. An unknown ID or
 mismatched scope returns `thread_not_found` before inference.
 See the [HTTP example](http.md#share-one-agent) for session locking.
 
@@ -39,7 +39,7 @@ See the [HTTP example](http.md#share-one-agent) for session locking.
 By default the agent keeps the 100 most recently saved chats in memory.
 To change the capacity, import `memoryThreadStore` from the root package
 and call `agent.threads({ conversations: memoryThreadStore(500) })`. This limits
-chat count, not bytes or billing accounts. A restart clears local history.
+chat count. A restart clears local history.
 An evicted ID returns `thread_not_found` before inference.
 
 For persistence use a `ThreadStore` with `load(key)` and

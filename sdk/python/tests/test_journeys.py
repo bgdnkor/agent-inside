@@ -3,6 +3,7 @@
 import asyncio
 import json
 import unittest
+from contextlib import asynccontextmanager
 from copy import deepcopy
 from pathlib import Path
 from typing import TypedDict
@@ -536,6 +537,8 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(denied.error_code, "thread_not_found")
         paused = await resumed.recover(result.run_id, limit_tokens=0, context=ctx)
         self.assertEqual(paused.status, "interrupted")
+        self.assertEqual(paused.interrupt, result.interrupt)
+        self.assertEqual(paused.usage.total_tokens, 0)
         self.assertFalse(await resumed.discard("stale"))
         original = deepcopy(journal.saved)
         journal.saved["previewResult"]["revision"] = "other"
@@ -602,7 +605,7 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
 
     async def test_failed_history_save_keeps_model_usage(self):
         model = Model(Metered({"text": "done"}, 5))
-        thread = Agent(model).threads(memory_store()).thread(scope="user")
+        thread = Agent(model).threads(memory_store(), version="1").thread(scope="user")
         save = thread._save
 
         async def fail_after_generation(row):
@@ -615,6 +618,21 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
             await thread.run("stock", run_id="first", limit_tokens=20)
         self.assertEqual(failed.exception.usage.total_tokens, 5)
 
+    async def test_commit_failure_keeps_model_usage(self):
+        store = memory_store()
+
+        @asynccontextmanager
+        async def broken_commit(scope, key):
+            async with store(scope, key) as row:
+                yield row
+                raise ConnectionError("commit failed")
+
+        model = Model(Metered({"text": "done"}, 5))
+        thread = Agent(model).threads(broken_commit).thread(scope="user")
+        with self.assertRaisesRegex(ConnectionError, "commit failed") as failed:
+            await thread.run("stock", limit_tokens=20)
+        self.assertEqual(failed.exception.usage.total_tokens, 5)
+
     async def test_read_checkpoint_can_be_discarded_after_a_limited_run(self):
         class Offline(Model):
             def generate(self, *args, **kwargs):
@@ -625,6 +643,7 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ConnectionError):
             await thread.run("stock", run_id="first", limit_tokens=10)
         resumed = Agent(Model({"text": "free"})).threads(store, version="1").thread(id=thread.id, scope="user")
+
         self.assertTrue(await resumed.discard("first"))
 
     async def test_public_receipt(self):
@@ -1091,6 +1110,40 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(denied.error_code, "thread_conflict")
         self.assertFalse(writes)
         self.assertFalse(await thread.discard(turn.run_id))
+
+    async def test_per_run_limits_preserve_independent_usage(self):
+        model = Model(Metered({"text": "yes"}, 3), Metered({"text": "too much"}, 2), Metered({"text": "ok"}, 3))
+        agent = Agent(model)
+        first = await agent.run("stock", limit_tokens=4)
+        self.assertEqual(first.text, "yes")
+        stopped = await agent.thread().run("again", limit_tokens=4 - first.usage.total_tokens)
+        self.assertEqual(stopped.error_code, "budget_exceeded")
+        self.assertEqual(stopped.usage.total_tokens, 2)
+        denied = await agent.run("blocked", limit_tokens=0)
+        self.assertEqual(denied.error_code, "budget_exceeded")
+        self.assertEqual(denied.usage.total_tokens, 0)
+        self.assertEqual((await agent.run("stock", limit_tokens=4)).text, "ok")
+        self.assertEqual(len(model.requests), 3)
+
+    async def test_concurrent_users_have_independent_limits(self):
+        started, release = asyncio.Event(), asyncio.Event()
+
+        class Slow:
+            async def generate(self, *args, **kwargs):
+                started.set()
+                await release.wait()
+                return Metered({"text": "ok"}, 2)
+
+        agent = Agent(Slow())
+        task = asyncio.create_task(agent.thread(scope="alice").run("first", limit_tokens=10))
+        await asyncio.wait_for(started.wait(), 1)
+        try:
+            denied = await asyncio.wait_for(agent.thread(scope="bob").run("second", limit_tokens=0), 1)
+            self.assertEqual(denied.error_code, "budget_exceeded")
+        finally:
+            release.set()
+            self.assertEqual((await task).text, "ok")
+        self.assertEqual((await agent.thread(scope="bob").run("third", limit_tokens=10)).text, "ok")
 
     async def test_structured_thread(self):
         model = Model({"text": '{"count":3}'}, {"text": '{"count":"wrong"}'}, {"text": "3"}, {"text": "still 3"})
