@@ -49,7 +49,7 @@ function eventName({ type, stage, name }) {
   if (type === 'run.started' || type === 'run.completed') return type;
 }
 
-async function observe({ id, limits, budget, script, revokeOnReview, storage }, workers = false) {
+async function observe({ id, limits, limitTokens, script, revokeOnReview, storage }, workers = false) {
   const trace = [],
     prompts = [],
     events = [];
@@ -80,8 +80,8 @@ async function observe({ id, limits, budget, script, revokeOnReview, storage }, 
   );
   const model = workers ? provider : aiSdk(provider);
   const scope = ['owner'];
-  if (limits || budget) {
-    const turn = await createAgent({ model }).run('count', { limits, budget });
+  if (limits || limitTokens !== undefined) {
+    const turn = await createAgent({ model }).run('count', { limits, limitTokens });
     return { status: turn.finishReason, code: turn.errorCode, trace, tokens: turn.usage.totalTokens };
   }
   if (storage) {
@@ -89,7 +89,7 @@ async function observe({ id, limits, budget, script, revokeOnReview, storage }, 
     const agent = storage === 'local' ? base : base.threads({ conversations: lockedStore() });
     const thread = agent.thread({ scope });
     if (id.startsWith('lifecycle-')) {
-      const failed = await thread.run('count', { limits: { maxTokens: 0 } });
+      const failed = await thread.run('count', { limitTokens: 0 });
       const reopen = await agent.thread({ scope, id: thread.id }).run('retry');
       const missing = await agent.thread({ scope, id: crypto.randomUUID() }).run('retry');
       const saved = await thread.run('count');

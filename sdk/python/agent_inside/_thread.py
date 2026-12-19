@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from copy import deepcopy
 from dataclasses import replace
 
-from ._contracts import Interrupt, Result, Usage
+from ._contracts import Interrupt, Result, Usage, _attach_usage
 from ._turn import Turn, approval_ttl_ms, resume_decision
 from ._utils import _deadline, _invoke, _wire
 
@@ -30,15 +30,6 @@ def _fingerprint(record):
     # Persist a comparison key, never approval evidence, in conversation storage.
     data = json.dumps(record, sort_keys=True, allow_nan=False, separators=(",", ":"))
     return hashlib.sha256(data.encode()).hexdigest()
-
-
-def budget_scope(budget):
-    if budget is None:
-        return None
-    scope = getattr(budget, "scope", None)
-    if not isinstance(scope, str) or not scope.strip():
-        raise ValueError("A durable budget requires a nonempty budget.scope")
-    return scope
 
 
 def _matching_key(checkpoint, record):
@@ -290,8 +281,6 @@ class Thread:
             checkpoint = self._checkpoint
             if not checkpoint or checkpoint["run_id"] != recover:
                 raise _ThreadError("thread_conflict")
-            if checkpoint.get("budget_scope") != budget_scope(options.get("budget")):
-                raise _ThreadError("thread_conflict")
             options["run_id"] = recover
             question = checkpoint["question"]
         elif self._checkpoint:
@@ -327,7 +316,6 @@ class Thread:
                     version=operations.version,
                     run_id=run_id,
                     question=question,
-                    budget_scope=budget_scope(options.get("budget")),
                 )
                 if actions:
                     self._checkpoint["pending"] = None
@@ -350,9 +338,7 @@ class Thread:
         if result.finish_reason == "completed":
             self._prior.append((question, result.text))
         if self._checkpoint and (
-            result.interrupt is not None
-            or result.finish_reason in ("thread_conflict", "outcome_unknown")
-            or (self._checkpoint.get("pending") and result.status == "budget_exceeded")
+            result.interrupt is not None or result.finish_reason in ("thread_conflict", "outcome_unknown")
         ):
             self._checkpoint["question"] = question
         else:
@@ -388,7 +374,6 @@ class Thread:
         thread = self
         key = self._scope, self.id
         agent = self._agent
-        options["budget"] = agent._account(options.get("budget"))
         if agent._storage is None and not self._new:
             thread = agent._running.get(key) or agent._threads.get(key, self)
         async with _deadline(options), thread._session() as row:
@@ -440,18 +425,24 @@ class Thread:
                 run_id=result.run_id,
                 state="declined" if decision and not decision[1] else "completed",
             )
-        await self._finish(row, messages, result)
+        try:
+            await self._finish(row, messages, result)
+        except BaseException as error:
+            _attach_usage(error, result.usage)
+            raise
         return replace(result, thread_id=self.id)
 
     async def run(self, question, **options) -> Result:
         """Run a question with the conversation history and save the exchange on completion."""
         return await self._run(question, options)
 
-    async def resume(self, *, interrupt_id, approved: bool, context=None, budget=None):
+    async def resume(self, *, interrupt_id, approved: bool, context=None, limit_tokens=None):
         """Approve or decline the exact pending action in this stored conversation. The host rechecks approval."""
         if not isinstance(interrupt_id, str) or not interrupt_id.strip() or type(approved) is not bool:
             raise ValueError("Expected an interrupt ID and boolean decision")
-        return await self._run(None, dict(context=context, budget=budget), decision=(interrupt_id, approved))
+        return await self._run(
+            None, dict(context=context, limit_tokens=limit_tokens), decision=(interrupt_id, approved)
+        )
 
     async def recover(self, run_id, **options):
         """Recover a checkpoint by run ID with its original journal. Recovery never grants approval."""
@@ -459,19 +450,17 @@ class Thread:
             raise ValueError("Recovery requires storage and a run ID")
         return await self._run(None, options, run_id)
 
-    async def discard(self, run_id, *, budget=None):
+    async def discard(self, run_id):
         """Return True when the matching checkpoint is cleared. A claimed write requires reconciliation."""
         try:
-            return await self._discard(run_id, self._agent._account(budget))
+            return await self._discard(run_id)
         except _ThreadError:
             return False
 
-    async def _discard(self, run_id, budget):
+    async def _discard(self, run_id):
         async with self._session() as row:
             checkpoint = self._checkpoint
             if not checkpoint or checkpoint["run_id"] != run_id:
-                return False
-            if checkpoint.get("budget_scope") != budget_scope(budget):
                 return False
             if "pending" in checkpoint:
                 journal = row.journal(run_id)
@@ -484,8 +473,6 @@ class Thread:
                 if not checkpoint.get("pending") and not matches:
                     # Only the host can prove absence and reserve the ID in one transaction.
                     cancelled = dict(operation=run_id, question=checkpoint["question"], state="cancelled")
-                    if checkpoint.get("budget_scope"):
-                        cancelled["budgetScope"] = checkpoint["budget_scope"]
                     if record is None:
                         if await _invoke(journal.cancel, None, cancelled) is not True:
                             return False

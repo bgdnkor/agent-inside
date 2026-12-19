@@ -6,6 +6,26 @@ use serde_json::json;
 use wasm_bindgen::prelude::*;
 
 impl Turn {
+    fn record_failed(
+        &mut self,
+        stage: &'static str,
+        raw: &serde_json::Value,
+    ) -> Result<(), &'static str> {
+        let tokens = raw["tokens"]
+            .as_u64()
+            .filter(|n| *n <= super::limits::MAX - self.usage.known_tokens);
+        self.usage.record(stage, tokens, &raw["charge"])
+    }
+
+    #[cfg(any(target_arch = "wasm32", feature = "python"))]
+    fn finish_host(&mut self, cancelled: bool, pending: Option<String>) -> String {
+        // A binding may reject the proposal before submitting the provider receipt.
+        if let Some(raw) = pending.and_then(|data| serde_json::from_str(&data).ok()) {
+            let _ = self.record_failed(self.stage(), &raw);
+        }
+        self.interrupt(cancelled)
+    }
+
     pub fn step_json(&mut self, response: &str) -> Result<String, &'static str> {
         // Serde also decodes structs from arrays. In particular, [true,null,null]
         // must never count as an explicit approval. Parse directly to retain
@@ -51,10 +71,7 @@ impl Turn {
                             || raw.get("charge").is_some()
                             || raw["value"].get("classification").is_some());
                     if provider || classified {
-                        let tokens = raw["tokens"]
-                            .as_u64()
-                            .filter(|n| *n <= super::limits::MAX - self.usage.known_tokens);
-                        self.usage.record(stage, tokens, &raw["charge"])?;
+                        self.record_failed(stage, &raw)?;
                     }
                 }
                 self.phase = Phase::End;
@@ -105,8 +122,8 @@ impl Turn {
     pub fn selection(&mut self, step: f64, name: &str) -> Option<String> {
         self.notice(step, name)
     }
-    pub fn finish(&mut self, cancelled: bool) -> String {
-        self.interrupt(cancelled)
+    pub fn finish(&mut self, cancelled: bool, pending: Option<String>) -> String {
+        self.finish_host(cancelled, pending)
     }
     #[wasm_bindgen(js_name = configured)]
     pub fn configured_js(limits: &str, definitions: &str) -> Result<Self, String> {
@@ -116,9 +133,6 @@ impl Turn {
     #[wasm_bindgen(constructor)]
     pub fn new(steps: u32, definitions: &str) -> Result<Self, String> {
         super::start(steps, definitions).map_err(String::from)
-    }
-    pub fn budget(&self, data: &str) -> Result<String, String> {
-        self.transact(data).map_err(String::from)
     }
     pub fn step(&mut self, response: &str) -> Result<String, String> {
         self.step_json(response).map_err(String::from)
@@ -153,7 +167,6 @@ impl Turn {
         let journal = super::Journal {
             question: format!("tools/call {}", call.name),
             saved: serde_json::from_str(saved).map_err(|_| invalid())?,
-            budget_scope: None,
         };
         self.bind(operation, &journal)
             .map_err(PyValueError::new_err)?;
@@ -191,8 +204,9 @@ impl Turn {
     fn selection(&mut self, step: f64, name: &str) -> Option<String> {
         self.notice(step, name)
     }
-    fn finish(&mut self, cancelled: bool) -> String {
-        self.interrupt(cancelled)
+    #[pyo3(signature = (cancelled, pending=None))]
+    fn finish(&mut self, cancelled: bool, pending: Option<String>) -> String {
+        self.finish_host(cancelled, pending)
     }
     #[staticmethod]
     fn retry_after(seconds: &str) -> Option<u64> {
@@ -213,10 +227,6 @@ impl Turn {
     #[new]
     fn new(steps: u32, definitions: &str) -> PyResult<Self> {
         super::start(steps, definitions).map_err(pyo3::exceptions::PyValueError::new_err)
-    }
-    fn budget(&self, data: &str) -> PyResult<String> {
-        self.transact(data)
-            .map_err(pyo3::exceptions::PyValueError::new_err)
     }
     fn step(&mut self, response: &str) -> PyResult<String> {
         self.step_json(response)

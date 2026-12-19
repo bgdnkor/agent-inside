@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import TypedDict
 from unittest.mock import patch
 
-from agent_inside import Agent, ToolKind, tool
+from agent_inside import Agent, Metered, ToolKind, tool
 from thread_store import PendingJournal, action_thread, memory_store
 
 
@@ -534,8 +534,8 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
         denied = agent.thread(id=thread.id, scope="other")
         denied = await denied.recover(result.run_id, context=ctx)
         self.assertEqual(denied.error_code, "thread_not_found")
-        paused = await resumed.recover(result.run_id, limits={"max_tokens": 0}, context=ctx)
-        self.assertEqual(paused.status, "budget_exceeded")
+        paused = await resumed.recover(result.run_id, limit_tokens=0, context=ctx)
+        self.assertEqual(paused.status, "interrupted")
         self.assertFalse(await resumed.discard("stale"))
         original = deepcopy(journal.saved)
         journal.saved["previewResult"]["revision"] = "other"
@@ -600,31 +600,32 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await restarted.recover(run_id, context=ctx)).text, "saved")
         self.assertEqual(ctx["writes"], [3])
 
-    async def test_read_checkpoint_keeps_its_budget_scope(self):
-        class Account:
-            scope = "shop"
-            policy = {"tokenLimit": 100, "costLimit": 1, "reserveTokens": 10, "reserveCost": 0.1}
-            snapshot = None
+    async def test_failed_history_save_keeps_model_usage(self):
+        model = Model(Metered({"text": "done"}, 5))
+        thread = Agent(model).threads(memory_store()).thread(scope="user")
+        save = thread._save
 
-            def update(self, change):
-                result = change(self.snapshot)
-                self.snapshot = result["account"]
-                return result
+        async def fail_after_generation(row):
+            if model.requests:
+                raise ConnectionError("save failed")
+            await save(row)
 
+        thread._save = fail_after_generation
+        with self.assertRaisesRegex(ConnectionError, "save failed") as failed:
+            await thread.run("stock", run_id="first", limit_tokens=20)
+        self.assertEqual(failed.exception.usage.total_tokens, 5)
+
+    async def test_read_checkpoint_can_be_discarded_after_a_limited_run(self):
         class Offline(Model):
             def generate(self, *args, **kwargs):
                 raise ConnectionError()
 
         store = memory_store()
-        account = Account()
         thread = Agent(Offline()).threads(store, version="1").thread(scope="user")
         with self.assertRaises(ConnectionError):
-            await thread.run("stock", run_id="first", budget=account)
+            await thread.run("stock", run_id="first", limit_tokens=10)
         resumed = Agent(Model({"text": "free"})).threads(store, version="1").thread(id=thread.id, scope="user")
-        denied = await resumed.recover("first")
-        self.assertEqual(denied.error_code, "thread_conflict")
-        self.assertFalse(await resumed.discard("first"))
-        self.assertTrue(await resumed.discard("first", budget=account))
+        self.assertTrue(await resumed.discard("first"))
 
     async def test_public_receipt(self):
         @tool(kind=ToolKind.ACTION, to_model_output=lambda receipt: receipt["public"])
@@ -1090,70 +1091,6 @@ class Journeys(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(denied.error_code, "thread_conflict")
         self.assertFalse(writes)
         self.assertFalse(await thread.discard(turn.run_id))
-
-    async def test_per_account_token_limit_is_shared_across_threads(self):
-        from agent_inside import Metered
-
-        model = Model(Metered({"text": "yes"}, 3), Metered({"text": "too much"}, 2), Metered({"text": "ok"}, 3))
-        agent = Agent(model)
-        budget = {"account_id": "alice", "limit_tokens": 4}
-        self.assertEqual((await agent.run("stock", budget=budget)).text, "yes")
-        stopped = await agent.thread().run("again", budget=budget)
-        self.assertEqual(stopped.error_code, "budget_exceeded")
-        self.assertEqual(stopped.usage.total_tokens, 2)
-        denied = await agent.run("blocked", budget=budget)
-        self.assertEqual(denied.error_code, "budget_exceeded")
-        self.assertEqual(denied.usage.total_tokens, 0)
-        self.assertEqual((await agent.run("stock", budget={**budget, "account_id": "bob"})).text, "ok")
-        self.assertEqual(len(model.requests), 3)
-
-    async def test_token_hold_blocks_concurrent_inference(self):
-        from agent_inside import Metered
-
-        started, release = asyncio.Event(), asyncio.Event()
-
-        class Slow:
-            async def generate(self, *args, **kwargs):
-                started.set()
-                await release.wait()
-                return Metered({"text": "ok"}, 2)
-
-        agent = Agent(Slow())
-        budget = {"account_id": "shop", "monthly_tokens": 100, "used_tokens": 50}
-        task = asyncio.create_task(agent.run("first", budget=budget))
-        await asyncio.wait_for(started.wait(), 1)
-        try:
-            self.assertEqual(
-                (await asyncio.wait_for(agent.run("second", budget=budget), 1)).error_code, "budget_exceeded"
-            )
-        finally:
-            release.set()
-            await task
-        self.assertEqual((await agent.run("third", budget=budget)).text, "ok")
-
-    async def test_monthly_balance_rolls_over_without_changing_checkpoint_owner(self):
-        from agent_inside import Metered
-
-        budget = {"account_id": "shop", "monthly_tokens": 10}
-
-        class Offline(Model):
-            def generate(self, *args, **kwargs):
-                raise ConnectionError
-
-        store = memory_store()
-        agent = Agent(Offline()).threads(store, version="v1")
-        thread = agent.thread(scope="owner")
-        with patch("agent_inside.datetime") as clock:
-            clock.now.return_value.strftime.return_value = "2026-12"
-            with self.assertRaises(ConnectionError):
-                await thread.run("count", run_id="lookup", budget=budget)
-            clock.now.return_value.strftime.return_value = "2027-01"
-            self.assertFalse(await thread.discard("lookup", budget={**budget, "account_id": "other"}))
-            self.assertTrue(await thread.discard("lookup", budget=budget))
-            online = Agent(Model(Metered({"text": "four"}, 7), Metered({"text": "six"}, 7)))
-            self.assertEqual((await online.run("count", budget=budget)).text, "four")
-            clock.now.return_value.strftime.return_value = "2027-02"
-            self.assertEqual((await online.run("again", budget=budget)).text, "six")
 
     async def test_structured_thread(self):
         model = Model({"text": '{"count":3}'}, {"text": '{"count":"wrong"}'}, {"text": "3"}, {"text": "still 3"})

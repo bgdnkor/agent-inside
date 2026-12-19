@@ -29,13 +29,7 @@
     },
     {
       "id": "tokens",
-      "limits": { "maxTokens": 0 },
-      "expected": { "status": "budget_exceeded", "code": "budget_exceeded", "trace": [], "tokens": 0 },
-      "script": "blocked"
-    },
-    {
-      "id": "allowance",
-      "budget": { "accountId": "user", "limitTokens": 0 },
+      "limitTokens": 0,
       "expected": { "status": "budget_exceeded", "code": "budget_exceeded", "trace": [], "tokens": 0 },
       "script": "blocked"
     },

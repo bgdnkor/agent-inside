@@ -41,13 +41,9 @@ async def observe(case):
             return Metered(script[len(prompts) - 1].get("verdict", "accept"), 2)
 
     model = Model()
-    if "limits" in case or "budget" in case:
-        options = {
-            group: {re.sub("[A-Z]", lambda m: "_" + m[0].lower(), k): v for k, v in values.items()}
-            for group, values in case.items()
-            if group in ("limits", "budget")
-        }
-        turn = await Agent(model).run("count", **options)
+    if "limits" in case or "limitTokens" in case:
+        limits = {re.sub("[A-Z]", lambda m: "_" + m[0].lower(), k): v for k, v in case.get("limits", {}).items()}
+        turn = await Agent(model).run("count", limits=limits, limit_tokens=case.get("limitTokens"))
         return dict(status=turn.status, code=turn.error_code, trace=trace, tokens=turn.usage.total_tokens)
     if "storage" in case:
         agent = Agent(model)
@@ -55,7 +51,7 @@ async def observe(case):
             agent = agent.threads(memory_store())
         thread = agent.thread(scope="owner")
         if name.startswith("lifecycle-"):
-            failed = await thread.run("count", limits={"max_tokens": 0})
+            failed = await thread.run("count", limit_tokens=0)
             reopen = await agent.thread(scope="owner", id=thread.id).run("retry")
             missing = await agent.thread(scope="owner", id=str(uuid.uuid4())).run("retry")
             saved = await thread.run("count")
