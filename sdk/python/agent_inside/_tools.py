@@ -19,7 +19,7 @@ class _AccessRevoked(PermissionError):
 class _Handler(NamedTuple):
     fn: Callable
     kind: str = "read"
-    enabled: bool | Callable = True
+    enabled: bool | Callable | None = None
     title: str | None = None
     project: Callable | None = None
     paginate: bool = False
@@ -91,16 +91,21 @@ class ToolKind(StrEnum):
     PROPOSAL = "proposal"
 
 
+_UNSET = object()
+
+
 def tool(
     *,
     kind: ToolKind,
-    enabled=True,
+    enabled=_UNSET,
     title=None,
     preview=None,
     to_model_output=None,
     paginate=False,
 ):
-    """Declare a tool role and access policy. Chat can quote an action's preview under the same access check."""
+    """Declare a tool role and access policy. Chat can quote an action's preview under the same access check.
+
+    Chat allows omitted enabled. MCP requires an explicit boolean or predicate. None is invalid."""
     kind = ToolKind(kind)
     if title is not None and (not isinstance(title, str) or not title.strip()):
         raise ValueError("Expected a nonempty title")
@@ -113,7 +118,9 @@ def tool(
     if preview is not None and not callable(preview):
         raise TypeError("Invalid preview")
 
-    if type(enabled) is not bool and not callable(enabled):
+    if enabled is _UNSET:
+        enabled = None
+    elif type(enabled) is not bool and not callable(enabled):
         raise TypeError("Expected enabled to be a boolean or predicate")
 
     def decorate(fn):
@@ -225,6 +232,8 @@ class Operations:
 
     async def allowed(self, name, context):
         for check in self._enabled.get(name, (False,)):
+            if check is None:
+                continue
             allowed = check if type(check) is bool else await _invoke(check, context)
             if allowed is not True:
                 return False
