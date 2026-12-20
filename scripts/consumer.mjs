@@ -116,9 +116,9 @@ const consumers = {
   client: {
     packages: ['core'],
     peers: [],
-    entries: ['', '/client', '/provider', '/testing', '/context', '/tools'],
+    entries: ['', '/client', '/provider', '/tools'],
   },
-  tools: { packages: ['core'], peers: ['zod'], entries: ['/context/schema', '/cloudflare'] },
+  tools: { packages: ['core'], peers: ['zod'], entries: ['/cloudflare'] },
   runtime: { packages: ['core'], peers: ['ai', 'zod', '@types/node'], entries: ['', '/ai-sdk', '/vercel'] },
   mcp: {
     entries: ['/tools'],
@@ -221,6 +221,7 @@ try {
     if (name === 'client') {
       writeFileSync(join(cwd, 'core-only.mts'), readFileSync('test/typescript/core-only.mts'));
       copyFileSync('test/typescript/provider.mts', join(cwd, 'provider.mts'));
+      copyFileSync('test/thread-store.ts', join(cwd, 'thread-store.ts'));
       execFileSync(
         process.execPath,
         [
@@ -230,8 +231,7 @@ try {
         import assert from 'node:assert/strict';
         import { readFileSync } from 'node:fs';
         const core = JSON.parse(readFileSync('node_modules/@agent-inside/core/package.json', 'utf8'));
-        await import('@agent-inside/core/access');
-        for (const path of ['http', 'errors', 'presentation', 'structured', 'experimental/agent', 'experimental/structured'])
+        for (const path of ['access', 'portable', 'testing', 'context', 'context/schema', 'http', 'errors', 'presentation', 'structured', 'experimental/agent', 'experimental/structured'])
           assert.throws(() => import.meta.resolve('@agent-inside/core/' + path), { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' });
         for (const peer of [...Object.keys(core.peerDependencies), '@nestjs/common', '@agent-inside/mcp', '@agent-inside/auth', '@agent-inside/otel'])
           assert.throws(() => import.meta.resolve(peer), {code:'ERR_MODULE_NOT_FOUND'});
@@ -249,6 +249,7 @@ try {
         '--declaration',
         'core-only.mts',
         'provider.mts',
+        'thread-store.ts',
         'client.mts',
         'imports.mts',
       );
@@ -363,6 +364,18 @@ try {
     }
     if (name === 'issuer') {
       await checkAuthBundle(cwd);
+      execFileSync(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          `
+        import assert from 'node:assert/strict';
+        for (const path of ['client','mysql']) assert.throws(() => import.meta.resolve('@agent-inside/auth/'+path),{code:'ERR_PACKAGE_PATH_NOT_EXPORTED'});
+      `,
+        ],
+        { cwd },
+      );
       copyFileSync('sdk/typescript/mcp/test/issuer-only.mts', join(cwd, 'issuer-only.mts'));
       compile(cwd, '--exactOptionalPropertyTypes', 'issuer-only.mts');
       execFileSync(process.execPath, ['issuer-only.mjs'], { cwd, stdio: 'inherit' });
@@ -390,6 +403,7 @@ try {
       });
       assert.match(output, /Chat: red: 12 bottles\s+MCP: red: 12 bottles/);
       copyFileSync('test/typescript/shared.mts', join(cwd, 'shared.mts'));
+      copyFileSync('examples/typescript/workspace/mysql.ts', join(cwd, 'mysql.ts'));
       compile(
         cwd,
         '--exactOptionalPropertyTypes',
@@ -397,6 +411,7 @@ try {
         '--declaration',
         '--emitDeclarationOnly',
         'shared.mts',
+        'mysql.ts',
       );
       assert.doesNotMatch(readFileSync(join(cwd, 'shared.d.mts'), 'utf8'), /node_modules|core\/dist\//);
       continue;
