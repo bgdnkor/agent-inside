@@ -19,6 +19,11 @@ Import `ToolKind` and `tool` from `@agent-inside/core`. Replace the TypeScript
 literals `'read'`, `'action'` and `'proposal'` with `ToolKind.Read`,
 `ToolKind.Action` and `ToolKind.Proposal`. The serialized values are unchanged.
 
+Move `limitTokens` to [`limits.tokenBudget`](usage.md#per-user-allowances).
+Move the Workers provider's `deadlineMs` to `limits.timeoutMs` on each run.
+To keep offering a [chat quote](tools.md#ask-what-would-change), check that
+the preview's display fields can be shared and set `previewInChat: true`.
+
 Remove `handleAgent` and its callback. In your authenticated HTTP route, return
 `agent.handle(request, options)` for JSON or SSE. Keep permissions,
 context and thread ownership in server-supplied options. See [HTTP](http.md)
@@ -31,9 +36,9 @@ fields explicitly and keep app-owned identifiers in context.
 ## Breaking changes from 0.1.0
 
 Chat, typed replies and MCP now share one [tool contract](../tool-contract.md).
-Keep existing approval policies. Removing `approval` from an action with
-a preview makes its display available in chat and requires approval for
-execution. Check every displayed field before making this change.
+Keep existing approval policies. With a preview, omitting `approval` has
+the same effect as `approval: 'required'`. Both keep the preview private
+to confirmation by default.
 
 For direct registration, change `createAgent({ provider, tools })` to
 `createAgent({ model: provider, tools })`. The existing provider instance
@@ -135,7 +140,7 @@ Keep only `model` and `tools` on `createAgent`. Old keys are rejected even when 
 | --- | --- |
 | `auth` | Pass [scope and context](http.md#per-user-tool-permissions) on the server. Keep bearer authentication on MCP. |
 | `storage`, `execution` | Use the handle returned by `agent.threads({ conversations, artifacts }, execution)`. |
-| `budget`, `limits.maxTokens` | Move balances to the app. Pass [remaining tokens](usage.md#per-user-allowances) as `limitTokens` on each invocation. |
+| `budget`, `limits.maxTokens` | Move balances to the app. Pass [remaining tokens](usage.md#per-user-allowances) as `limits.tokenBudget` on each invocation. |
 | `instructions`, `onEvent` | Pass them on each invocation, including continuations. |
 | `rates`, `modelInputBytes` | Keep price estimates in the app. Set `modelInputBytes` on the model connection. |
 | `maxToolOutputBytes` | Set `limits.maxToolOutputBytes` per run. |
@@ -244,8 +249,8 @@ export const tools = {
 };
 ```
 
-Use `preview` alone to offer a chat forecast under the action's access check.
-An explicit approval policy keeps the preview private to the action.
+Set `previewInChat: true` to offer a forecast under the action's access
+check. This leaves the approval policy unchanged.
 Register an independent estimate as a read for other audiences.
 Keep existing MCP names as map keys if clients already depend on them.
 

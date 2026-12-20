@@ -128,7 +128,7 @@ flowchart TD
 | Human approval for tool calls in chat | ✅ | — | ✅ |
 | Model review of proposed tool calls before execution in chat | — | — | ✅ |
 | Shared tools and access rules for chat and MCP servers | — | — | ✅ |
-| Automatic read-only chat tool from an action’s preview | — | — | ✅ |
+| Opt-in read-only chat tool from an action’s preview | — | — | ✅ |
 | Fresh approval when a preview changes in chat | — | — | ✅ |
 
 ✅ means the SDK or an official package provides the feature. A dash means
@@ -140,7 +140,7 @@ Agent Inside streams progress, then sends the final reply. Its optional
 [AI SDK adapter](docs/typescript/providers/README.md#ai-sdk) currently targets
 [AI SDK 6](sdk/typescript/core/package.json). The table compares standalone SDKs.
 
-An [automatic chat preview](docs/typescript/tools.md#ask-what-would-change)
+An [opt-in chat preview](docs/typescript/tools.md#ask-what-would-change)
 shares the action’s `enabled` check. To give a quote its own access rule or
 offer it over MCP, register a separate read that reuses the pricing logic.
 Your app checks access and saves the change against the approved version.
