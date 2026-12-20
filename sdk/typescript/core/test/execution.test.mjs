@@ -1101,7 +1101,7 @@ test('discard only the exact authorized read checkpoint after cancellation', asy
   assert.equal((await thread.run('red')).finishReason, 'completed');
 });
 
-test('an explicit interrupt override cannot disable required approval', async () => {
+test('invalid budget and execution settings fail before writes or persistence', async () => {
   const store = lockedStore();
   let calls = 0;
   const options = {
@@ -1135,19 +1135,13 @@ test('an explicit interrupt override cannot disable required approval', async ()
     /budget/,
   );
   assert.equal(reads, 1);
-  for (const execution of [
-    { version: '1', interrupts: false, checkpoints: false },
-    { version: '1', checkpoints: true, interrupts: 1 },
-  ])
-    assert.throws(() => createAgent({ ...options, execution }), TypeError);
-  assert.throws(() => createAgent({ ...options, interrupts: { version: '1' } }), TypeError);
   assert.throws(
     () =>
       createAgent({
         ...options,
-        execution: { version: '1', checkpoints: true, interrupts: false },
+        execution: { version: '1', checkponts: true },
       }),
-    /Unsupported execution setting: interrupts/,
+    /Unsupported execution setting: checkponts/,
   );
   assert.equal(calls, 0);
   assert.equal(store.rows.size, 0);

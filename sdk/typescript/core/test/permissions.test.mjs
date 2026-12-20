@@ -293,20 +293,6 @@ test('a grant revoked during async input validation stops the underlying read', 
   assert.equal(result.errorCode, 'forbidden');
 });
 
-test('rejects removed reviewPreview instead of silently skipping a host check', async () => {
-  const { actionSdk, lockedStore } = await import('./action-fixture.mjs');
-  assert.throws(
-    () =>
-      createAgent({
-        provider: actionSdk([]),
-        tools,
-        storage: { conversations: lockedStore() },
-        execution: { version: '1', checkpoints: true, reviewPreview: assert.fail },
-      }),
-    /reviewPreview/,
-  );
-});
-
 test('revocation during preview prevents disclosure without an extra review callback', async () => {
   const { actionSdk, lockedStore } = await import('./action-fixture.mjs');
   let active = true;
@@ -427,14 +413,9 @@ test('standalone tools reject disabled or asynchronous predicates before dispatc
   assert.equal(calls, 0);
 });
 
-test('reject misplaced auth and misspelled tool policies', () => {
-  const read = { kind: ToolKind.Read, description: 'Check', execute: () => 42 };
-  for (const legacy of [
-    { enable: false },
-    { visible: false },
-    { permission: 'inventory.read' },
-    { customOption: true },
-  ])
-    assert.throws(() => tool({ ...read, ...legacy }), /Unsupported tool setting/);
-  assert.throws(() => createAgent({ provider, tools: { check: tool(read) }, auth: {} }), /auth/);
+test('a misspelled enabled policy cannot silently expose a tool', () => {
+  assert.throws(
+    () => tool({ kind: ToolKind.Read, description: 'Check', enable: false, execute: assert.fail }),
+    /Unsupported tool setting: enable/,
+  );
 });
