@@ -345,19 +345,17 @@ on each page. For changes, use [approval and recovery](confirmation.md).
 
 Use `aiSdkDecisions(model)` from `@agent-inside/core/ai-sdk` when the provider supports structured output. Classification and review call this model and contribute to the turn usage.
 
-For an app that already owns its chat transcript, load authorized rows in chronological order. Create one adapter per request. Each row has a unique string ID, a user or assistant role, and text content.
+Load authorized question and answer pairs in question order. Match each
+reply by ID, as in the [screen example](../../examples/typescript/screen.mjs).
+Pass a short selection as dialogue for this turn.
 
 ```ts
-const history = messageHistory(rows, previousCheckpoint) // @agent-inside/core
-const agent = createAgent({ model, tools }).threads({ conversations: history.conversations })
-const thread = agent.thread({ id: history.threadId, scope: [session.tenantId, session.userId] })
-const turn = await thread.run(message)
-if (turn.finishReason === 'completed') {
-  await appendPair(message, turn.text, history.checkpoint())
-}
+const agent = createAgent({ model, tools })
+const turn = await agent.run(message, { prior: [['red', 'red: 11 bottles']] })
 ```
 
-The temporary thread ID belongs to this request. Save the new message pair and any new checkpoint atomically against the version you read. Keep the previous checkpoint when no replacement is returned. The checkpoint references an assistant row ID. Load complete pairs including that row. Use a durable ThreadStore for interrupts or recovery.
+Look up current facts again. For checkpoints, approvals and recovery, use a
+[durable thread](conversations.md). See [application-owned history](context.md#application-owned-history).
 
 ### Reading a long document
 
@@ -399,7 +397,12 @@ checks. For whole-object refinements, open objects or custom cursors, use
 
 Keep approved action inputs plain JSON after schema transforms. Use arrays for
 collections and ISO strings for dates. Object key order can vary between
-approval and dispatch. Array order is significant. A receipt is single-use.
+approval and dispatch. Array order is significant.
+
+For direct calls that require approval, the host's `consumeApproval` callback
+must atomically consume the approval for this caller, action, input and
+preview once and return the business idempotency key.
+
 The optional `onActionStart` on a bound operation is a best-effort notification.
 Exceptions and rejected promises from it do not stop a write. Put all admission
 decisions in the authorization and approval callbacks.
